@@ -1,0 +1,147 @@
+export const THEMES = {
+  midnight: {
+    id: 'midnight',
+    label: { en: 'Midnight', fr: 'Minuit' },
+    dark: {
+      bg: '#0E1116',
+      surface: '#161B22',
+      surfaceAlt: '#1E2530',
+      border: '#2B3340',
+      text: '#ECEFF4',
+      muted: '#9AA5B4',
+      accent: '#C7B8A1',
+      accentText: '#0E1116',
+      readOnlyBg: '#19202A',
+      readOnlyText: '#8FA2B8',
+      audioBg: '#162420',
+      audioAccent: '#78A896',
+    },
+    light: {
+      bg: '#F4F2EE',
+      surface: '#FFFFFF',
+      surfaceAlt: '#EAE6DF',
+      border: '#D8D2C7',
+      text: '#1B1F24',
+      muted: '#5D6672',
+      accent: '#2D3748',
+      accentText: '#FFFFFF',
+      readOnlyBg: '#EFECE6',
+      readOnlyText: '#5C6670',
+      audioBg: '#E6EFEA',
+      audioAccent: '#3C6E5B',
+    },
+  },
+  sand: {
+    id: 'sand',
+    label: { en: 'Sand', fr: 'Sable' },
+    dark: {
+      bg: '#181410',
+      surface: '#221C17',
+      surfaceAlt: '#2C251E',
+      border: '#3F352B',
+      text: '#F2E9DD',
+      muted: '#B5A592',
+      accent: '#D6B995',
+      accentText: '#181410',
+      readOnlyBg: '#26201A',
+      readOnlyText: '#A89784',
+      audioBg: '#20261F',
+      audioAccent: '#90A88C',
+    },
+    light: {
+      bg: '#F7F3EC',
+      surface: '#FFFDF9',
+      surfaceAlt: '#EDE6DA',
+      border: '#DDD3C2',
+      text: '#262019',
+      muted: '#6E6254',
+      accent: '#8A6743',
+      accentText: '#FFFDF9',
+      readOnlyBg: '#F1EAE0',
+      readOnlyText: '#6F6356',
+      audioBg: '#E8EFE6',
+      audioAccent: '#527359',
+    },
+  },
+  olive: {
+    id: 'olive',
+    label: { en: 'Olive', fr: 'Olive' },
+    dark: {
+      bg: '#101411',
+      surface: '#181E19',
+      surfaceAlt: '#212A23',
+      border: '#313D33',
+      text: '#E9EFEA',
+      muted: '#9CA99F',
+      accent: '#A8BFA4',
+      accentText: '#101411',
+      readOnlyBg: '#1B221C',
+      readOnlyText: '#8FA093',
+      audioBg: '#16231C',
+      audioAccent: '#7CA88F',
+    },
+    light: {
+      bg: '#F1F4F0',
+      surface: '#FCFDFB',
+      surfaceAlt: '#E2E8E1',
+      border: '#CBD4C9',
+      text: '#1B241D',
+      muted: '#57665B',
+      accent: '#48634E',
+      accentText: '#FCFDFB',
+      readOnlyBg: '#E7EDE6',
+      readOnlyText: '#5A695E',
+      audioBg: '#E1ECE5',
+      audioAccent: '#3F6B54',
+    },
+  },
+  mauve: {
+    id: 'mauve',
+    label: { en: 'Mauve', fr: 'Mauve' },
+    dark: {
+      bg: '#151117',
+      surface: '#201923',
+      surfaceAlt: '#2B2230',
+      border: '#3E3245',
+      text: '#F1ECF4',
+      muted: '#AE9FB6',
+      accent: '#C9A8D8',
+      accentText: '#151117',
+      readOnlyBg: '#241D28',
+      readOnlyText: '#A192A9',
+      audioBg: '#1D2227',
+      audioAccent: '#8CA3B0',
+    },
+    light: {
+      bg: '#F6F3F8',
+      surface: '#FEFDFC',
+      surfaceAlt: '#EAE3EE',
+      border: '#D6CCE0',
+      text: '#241C28',
+      muted: '#665A6E',
+      accent: '#6F4E7C',
+      accentText: '#FEFDFC',
+      readOnlyBg: '#EFE9F3',
+      readOnlyText: '#685C70',
+      audioBg: '#E5ECEE',
+      audioAccent: '#4D6D7A',
+    },
+  },
+};
+
+export function resolveColorMode(mode, systemPrefersDark) {
+  if (mode === 'system') {
+    return systemPrefersDark ? 'dark' : 'light';
+  }
+  return mode === 'light' ? 'light' : 'dark';
+}
+
+export function getPalette(themeId = 'midnight', mode = 'dark', systemPrefersDark = true) {
+  const theme = THEMES[themeId] || THEMES.midnight;
+  const resolved = resolveColorMode(mode, systemPrefersDark);
+  return {
+    themeId: theme.id,
+    resolvedMode: resolved,
+    tokens: theme[resolved],
+  };
+}
