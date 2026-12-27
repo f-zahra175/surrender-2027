@@ -1,7 +1,7 @@
 {
   "name": "SURRENDER — 2027",
   "short_name": "SURRENDER",
-  "description": "Local-first tawakkul plannernpm run build",
+  "description": "Local-first tawakkul planner",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
