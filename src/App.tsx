@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Home,
   Calendar,
@@ -20,6 +20,8 @@ import {
   Globe,
   ShieldCheck,
   Palette,
+  Download,
+  Upload,
 } from "lucide-react";
 
 type TabId = "home" | "planner" | "goals" | "surrender" | "reflect";
@@ -42,6 +44,20 @@ interface ReviewItem {
   subtitleEn: string;
   subtitleFr: string;
   minutes: number;
+}
+
+interface SeasonEntry {
+  id: string;
+  label: string;
+  focus: string;
+  progress: number;
+  archivedAt?: string;
+}
+
+interface ImportedEvent {
+  id: string;
+  title: string;
+  start: string;
 }
 
 const THEME_OPTIONS: {
@@ -122,8 +138,11 @@ interface PersistedState {
     reminders: boolean;
   };
   lastSyncedLabel: string;
+  importedEvents: ImportedEvent[];
   habits: { id: string; label: string; done: boolean }[];
   goals: { id: string; title: string; progress: number }[];
+  currentSeason: SeasonEntry;
+  archivedSeasons: SeasonEntry[];
 }
 
 const DEFAULT_STATE: PersistedState = {
@@ -141,6 +160,7 @@ const DEFAULT_STATE: PersistedState = {
   calendarsToDisplay: { personal: true, university: false, work: false },
   exportOptions: { tasks: true, deadlines: true, study: true, reminders: true },
   lastSyncedLabel: "Just now",
+  importedEvents: [],
   habits: [
     { id: "h1", label: "Jump rope / morning movement", done: true },
     { id: "h2", label: "No phone before 07:00", done: true },
@@ -150,13 +170,42 @@ const DEFAULT_STATE: PersistedState = {
     { id: "g1", title: "Ship SURRENDER — 2027 PWA", progress: 75 },
     { id: "g2", title: "Consistent study rhythm", progress: 60 },
   ],
+  currentSeason: {
+    id: "winter-2027",
+    label: "Winter 2027",
+    focus: "Calm foundations & shipping",
+    progress: 35,
+  },
+  archivedSeasons: [],
 };
 
 function loadState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
-    return { ...DEFAULT_STATE, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      ...DEFAULT_STATE,
+      ...parsed,
+      calendarsToDisplay: {
+        ...DEFAULT_STATE.calendarsToDisplay,
+        ...(parsed.calendarsToDisplay ?? {}),
+      },
+      exportOptions: {
+        ...DEFAULT_STATE.exportOptions,
+        ...(parsed.exportOptions ?? {}),
+      },
+      currentSeason: {
+        ...DEFAULT_STATE.currentSeason,
+        ...(parsed.currentSeason ?? {}),
+      },
+      archivedSeasons: Array.isArray(parsed.archivedSeasons)
+        ? parsed.archivedSeasons
+        : DEFAULT_STATE.archivedSeasons,
+      importedEvents: Array.isArray(parsed.importedEvents)
+        ? parsed.importedEvents
+        : DEFAULT_STATE.importedEvents,
+    };
   } catch {
     return DEFAULT_STATE;
   }
@@ -168,9 +217,18 @@ export default function App() {
   const [subScreen, setSubScreen] = useState<SubScreen>("none");
   const [plannerView, setPlannerView] = useState<PlannerView>("week");
   const [newSurrenderItem, setNewSurrenderItem] = useState("");
+  const [newGoalTitle, setNewGoalTitle] = useState("");
+  const [editingSeason, setEditingSeason] = useState(false);
+  const [creatingSeason, setCreatingSeason] = useState(false);
+  const [draftSeason, setDraftSeason] = useState({
+    label: "",
+    focus: "",
+    progress: 0,
+  });
   const [activeReview, setActiveReview] = useState<ReviewItem | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(5 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
+  const icsInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", state.theme);
@@ -228,6 +286,135 @@ export default function App() {
 
   const beginAgain = () => {
     setState((prev) => ({ ...prev, surrenderClosed: false }));
+  };
+
+  const archiveCurrentSeason = () => {
+    const archived: SeasonEntry = {
+      ...state.currentSeason,
+      archivedAt: new Date().toLocaleDateString(),
+    };
+    setState((prev) => {
+      const remaining = prev.archivedSeasons.filter((s) => s.id !== archived.id);
+      const nextActive = remaining[0] ?? {
+        id: `season-${Date.now()}`,
+        label: "Spring 2027",
+        focus: "Gentle momentum",
+        progress: 0,
+      };
+      return {
+        ...prev,
+        currentSeason: nextActive,
+        archivedSeasons: [
+          archived,
+          ...remaining.filter((s) => s.id !== nextActive.id),
+        ],
+      };
+    });
+    setEditingSeason(false);
+  };
+
+  const switchToSeason = (seasonId: string) => {
+    if (seasonId === state.currentSeason.id) return;
+    setState((prev) => {
+      const target = prev.archivedSeasons.find((s) => s.id === seasonId);
+      if (!target) return prev;
+      const previousAsArchive: SeasonEntry = {
+        ...prev.currentSeason,
+        archivedAt: prev.currentSeason.archivedAt ?? new Date().toLocaleDateString(),
+      };
+      const { archivedAt: _ignored, ...restored } = target;
+      return {
+        ...prev,
+        currentSeason: restored,
+        archivedSeasons: [
+          previousAsArchive,
+          ...prev.archivedSeasons.filter((s) => s.id !== seasonId),
+        ],
+      };
+    });
+    setEditingSeason(false);
+  };
+
+  const createNewSeason = () => {
+    const label = draftSeason.label.trim();
+    if (!label) return;
+    const archivedCurrent: SeasonEntry = {
+      ...state.currentSeason,
+      archivedAt: new Date().toLocaleDateString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      currentSeason: {
+        id: `season-${Date.now()}`,
+        label,
+        focus: draftSeason.focus.trim() || "Steady focus",
+        progress: draftSeason.progress,
+      },
+      archivedSeasons: [
+        archivedCurrent,
+        ...prev.archivedSeasons.filter((s) => s.id !== archivedCurrent.id),
+      ],
+    }));
+    setDraftSeason({ label: "", focus: "", progress: 0 });
+    setCreatingSeason(false);
+    setEditingSeason(false);
+  };
+
+  const exportIcs = () => {
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//SURRENDER 2027//EN",
+    ];
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+    const items: string[] = [];
+    if (state.exportOptions.tasks) items.push("SURRENDER: Scheduled task check-in");
+    if (state.exportOptions.deadlines) items.push("SURRENDER: Season milestone review");
+    if (state.exportOptions.study) items.push("SURRENDER: Deep study block");
+    if (state.exportOptions.reminders) items.push("SURRENDER: Evening reflection");
+    items.forEach((summary, idx) => {
+      lines.push(
+        "BEGIN:VEVENT",
+        `UID:surrender-2027-${idx}@local`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART:${stamp}`,
+        `SUMMARY:${summary}`,
+        "END:VEVENT"
+      );
+    });
+    lines.push("END:VCALENDAR");
+
+    const blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "surrender-2027.ics";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportIcs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const summaries = [...text.matchAll(/SUMMARY:(.+)/g)].map((m) =>
+      m[1].trim()
+    );
+    const nowLabel = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const parsedEvents: ImportedEvent[] = summaries.slice(0, 20).map((title, i) => ({
+      id: `ics-${Date.now()}-${i}`,
+      title,
+      start: file.name,
+    }));
+    setState((prev) => ({
+      ...prev,
+      importedEvents: parsedEvents,
+      lastSyncedLabel: nowLabel,
+    }));
+    e.target.value = "";
   };
 
   const syncNow = () => {
@@ -744,6 +931,38 @@ export default function App() {
               />
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={exportIcs}
+                className="py-3 rounded-2xl border text-xs font-medium flex items-center justify-center gap-1.5"
+                style={{
+                  backgroundColor: "var(--surface)",
+                  borderColor: "var(--line)",
+                }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t("Export .ics", "Exporter .ics")}
+              </button>
+              <button
+                onClick={() => icsInputRef.current?.click()}
+                className="py-3 rounded-2xl border text-xs font-medium flex items-center justify-center gap-1.5"
+                style={{
+                  backgroundColor: "var(--surface)",
+                  borderColor: "var(--line)",
+                }}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {t("Import .ics", "Importer .ics")}
+              </button>
+              <input
+                ref={icsInputRef}
+                type="file"
+                accept=".ics,text/calendar"
+                onChange={handleImportIcs}
+                className="hidden"
+              />
+            </div>
+
             <button
               onClick={syncNow}
               className="w-full py-3.5 rounded-2xl border text-sm font-medium flex items-center justify-center gap-2"
@@ -1083,39 +1302,319 @@ export default function App() {
                   : t("Imported events hidden.", "Événements importés masqués.")}
               </p>
             </div>
-          </div>
-        )}
 
-        {subScreen === "none" && tab === "goals" && (
-          <div className="space-y-4">
-            <h1 className="font-serif text-3xl">{t("Goals", "Objectifs")}</h1>
-            {state.goals.map((g) => (
+            {state.showImportedEvents && state.importedEvents.length > 0 && (
               <div
-                key={g.id}
-                className="rounded-2xl p-4 border space-y-2"
+                className="rounded-2xl border divide-y"
                 style={{
                   backgroundColor: "var(--surface)",
                   borderColor: "var(--line)",
                 }}
               >
-                <div className="flex justify-between text-sm">
-                  <span>{g.title}</span>
-                  <span>{g.progress}%</span>
-                </div>
+                {state.importedEvents.map((ev) => (
+                  <div key={ev.id} className="p-3.5 text-sm flex justify-between gap-2">
+                    <span>{ev.title}</span>
+                    <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                      {ev.start}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subScreen === "none" && tab === "goals" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h1 className="font-serif text-3xl">{t("Goals", "Objectifs")}</h1>
+              <span className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                {t("Annual goals", "Objectifs annuels")}
+              </span>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={newGoalTitle}
+                onChange={(e) => setNewGoalTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newGoalTitle.trim()) {
+                    setState((prev) => ({
+                      ...prev,
+                      goals: [
+                        ...prev.goals,
+                        {
+                          id: `g-${Date.now()}`,
+                          title: newGoalTitle.trim(),
+                          progress: 0,
+                        },
+                      ],
+                    }));
+                    setNewGoalTitle("");
+                  }
+                }}
+                placeholder={t("Add an annual goal...", "Ajouter un objectif annuel...")}
+                className="flex-1 rounded-2xl px-4 py-2.5 text-sm border outline-none"
+                style={{
+                  backgroundColor: "var(--surface)",
+                  borderColor: "var(--line)",
+                  color: "var(--ink)",
+                }}
+              />
+              <button
+                onClick={() => {
+                  if (!newGoalTitle.trim()) return;
+                  setState((prev) => ({
+                    ...prev,
+                    goals: [
+                      ...prev.goals,
+                      {
+                        id: `g-${Date.now()}`,
+                        title: newGoalTitle.trim(),
+                        progress: 0,
+                      },
+                    ],
+                  }));
+                  setNewGoalTitle("");
+                }}
+                className="px-4 rounded-2xl text-sm font-medium"
+                style={{
+                  backgroundColor: "var(--surface-hero)",
+                  color: "var(--hero-text)",
+                }}
+              >
+                {t("Add", "Ajouter")}
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {state.goals.map((g) => (
                 <div
-                  className="h-2 rounded-full overflow-hidden"
-                  style={{ backgroundColor: "var(--surface-soft)" }}
+                  key={g.id}
+                  className="rounded-2xl p-4 border space-y-2.5"
+                  style={{
+                    backgroundColor: "var(--surface)",
+                    borderColor: "var(--line)",
+                  }}
                 >
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${g.progress}%`,
-                      backgroundColor: "var(--hero-accent)",
-                    }}
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <input
+                      value={g.title}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          goals: prev.goals.map((item) =>
+                            item.id === g.id ? { ...item, title: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      className="bg-transparent font-medium flex-1 outline-none"
+                    />
+                    <span className="text-xs tabular-nums">{g.progress}%</span>
+                    <button
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          goals: prev.goals.filter((item) => item.id !== g.id),
+                        }))
+                      }
+                      className="text-xs opacity-60 hover:opacity-100"
+                      aria-label="Delete goal"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={g.progress}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        goals: prev.goals.map((item) =>
+                          item.id === g.id
+                            ? { ...item, progress: Number(e.target.value) }
+                            : item
+                        ),
+                      }))
+                    }
+                    className="w-full accent-[#c7a66b]"
                   />
                 </div>
+              ))}
+            </div>
+
+            <div
+              className="rounded-3xl p-4 border space-y-3"
+              style={{
+                backgroundColor: "var(--surface-hero)",
+                borderColor: "var(--line)",
+                color: "var(--hero-text)",
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] tracking-[0.18em] uppercase opacity-75">
+                  {t("CURRENT SEASON", "SAISON EN COURS")}
+                </p>
+                <div className="flex items-center gap-3 text-xs">
+                  <button
+                    onClick={() => {
+                      setCreatingSeason((v) => !v);
+                      setEditingSeason(false);
+                    }}
+                    className="underline underline-offset-4"
+                  >
+                    {creatingSeason ? t("Cancel", "Annuler") : t("New", "Nouvelle")}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditingSeason((v) => !v);
+                      setCreatingSeason(false);
+                    }}
+                    className="underline underline-offset-4"
+                  >
+                    {editingSeason ? t("Done", "Valider") : t("Edit", "Modifier")}
+                  </button>
+                </div>
               </div>
-            ))}
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={state.currentSeason.id}
+                  onChange={(e) => switchToSeason(e.target.value)}
+                  aria-label={t("Switch season", "Changer de saison")}
+                  className="flex-1 rounded-xl px-3 py-2 text-xs border bg-black/25 outline-none"
+                  style={{ borderColor: "var(--line)", color: "var(--hero-text)" }}
+                >
+                  <option value={state.currentSeason.id}>
+                    {state.currentSeason.label} ({t("Active", "Active")})
+                  </option>
+                  {state.archivedSeasons.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label} — {s.progress}%
+                      {s.archivedAt ? ` · ${t("archived", "archivée")}` : ""}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={archiveCurrentSeason}
+                  className="px-3 py-2 rounded-xl text-xs border shrink-0"
+                  style={{ borderColor: "var(--line)" }}
+                >
+                  {t("Archive", "Archiver")}
+                </button>
+              </div>
+
+              {creatingSeason && (
+                <div className="space-y-2.5 pt-1">
+                  <input
+                    value={draftSeason.label}
+                    onChange={(e) =>
+                      setDraftSeason((d) => ({ ...d, label: e.target.value }))
+                    }
+                    placeholder={t(
+                      "Season name (e.g. Spring 2027)",
+                      "Nom (ex. Printemps 2027)"
+                    )}
+                    className="w-full rounded-xl px-3 py-2 text-sm border bg-black/20 outline-none"
+                    style={{ borderColor: "var(--line)" }}
+                  />
+                  <input
+                    value={draftSeason.focus}
+                    onChange={(e) =>
+                      setDraftSeason((d) => ({ ...d, focus: e.target.value }))
+                    }
+                    placeholder={t("Main focus", "Intention principale")}
+                    className="w-full rounded-xl px-3 py-2 text-xs border bg-black/20 outline-none"
+                    style={{ borderColor: "var(--line)" }}
+                  />
+                  <button
+                    onClick={createNewSeason}
+                    className="w-full py-2 rounded-xl text-xs font-medium border"
+                    style={{ borderColor: "var(--hero-accent)" }}
+                  >
+                    {t("Archive current & start season", "Archiver l'actuelle et démarrer")}
+                  </button>
+                </div>
+              )}
+
+              {editingSeason ? (
+                <div className="space-y-2.5">
+                  <input
+                    value={state.currentSeason.label}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        currentSeason: {
+                          ...prev.currentSeason,
+                          label: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl px-3 py-2 text-sm border bg-black/20 outline-none"
+                    style={{ borderColor: "var(--line)" }}
+                  />
+                  <input
+                    value={state.currentSeason.focus}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        currentSeason: {
+                          ...prev.currentSeason,
+                          focus: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl px-3 py-2 text-xs border bg-black/20 outline-none"
+                    style={{ borderColor: "var(--line)" }}
+                  />
+                  <div className="flex items-center gap-3 text-xs">
+                    <span>{state.currentSeason.progress}%</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={state.currentSeason.progress}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          currentSeason: {
+                            ...prev.currentSeason,
+                            progress: Number(e.target.value),
+                          },
+                        }))
+                      }
+                      className="flex-1 accent-[#c7a66b]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between">
+                    <h2 className="font-serif text-2xl">{state.currentSeason.label}</h2>
+                    <span className="text-xs tabular-nums">
+                      {state.currentSeason.progress}%
+                    </span>
+                  </div>
+                  <p className="text-xs opacity-80">{state.currentSeason.focus}</p>
+                  <div
+                    className="h-2 rounded-full overflow-hidden"
+                    style={{ backgroundColor: "var(--surface-soft)" }}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${state.currentSeason.progress}%`,
+                        backgroundColor: "var(--hero-accent)",
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
